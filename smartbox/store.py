@@ -57,6 +57,14 @@ class SmartBoxStore:
                 seen.add(meta["filename"])
         return sorted(seen)
 
+    def list_docs_with_counts(self) -> dict[str, int]:
+        results = self._col.get(include=["metadatas"])
+        counts: dict[str, int] = {}
+        for meta in results.get("metadatas") or []:
+            if meta and "filename" in meta:
+                counts[meta["filename"]] = counts.get(meta["filename"], 0) + 1
+        return dict(sorted(counts.items()))
+
     def query_chunks(self, question: str, top_k: int = TOP_K) -> list[dict]:
         results = self._col.query(
             query_texts=[question],
