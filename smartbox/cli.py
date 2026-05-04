@@ -1,6 +1,13 @@
 from __future__ import annotations
+import os
 import sys
 from pathlib import Path
+
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+import warnings
+warnings.filterwarnings("ignore", message=".*unauthenticated.*", category=UserWarning)
 
 import click
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 import sys
 import textwrap
 from pathlib import Path
@@ -10,8 +11,12 @@ from .store import SmartBoxStore
 _SYSTEM_PROMPT = (
     "You are a document assistant. Answer the question using ONLY the provided "
     "document excerpts below. Do not use any knowledge outside of these excerpts. "
-    "If the excerpts do not contain enough information to answer the question, "
-    "respond with exactly: 'The provided documents do not contain this information.'"
+    "Do NOT mention document names, file names, or source references in your answer — "
+    "just provide the answer directly. "
+    "If the excerpts contain partial or indirect information, summarize what they do say "
+    "rather than refusing to answer. "
+    "Only respond with 'The provided documents do not contain this information.' if the "
+    "excerpts have no relevant content whatsoever."
 )
 
 
@@ -41,11 +46,11 @@ def _call_ollama(context: str, question: str) -> str:
 
 
 def _format_source(hit: dict) -> str:
-    filename = Path(hit["filename"]).name
+    abs_path = hit["filename"]
     page = hit["page"]
     section = hit["section"]
     page_str = f" — Page {page}" if page != -1 else ""
-    return f"{filename}{page_str} | Section: \"{section}\""
+    return f"{abs_path}{page_str} | Section: \"{section}\""
 
 
 def run_query(question: str, store: SmartBoxStore) -> None:
@@ -87,8 +92,11 @@ def run_query(question: str, store: SmartBoxStore) -> None:
     print("\nSources:")
     for h in top_hits:
         print(f"  {_format_source(h)}  (score: {h['score']:.2f})")
-        excerpt = h["text"][:160].replace("\n", " ")
-        if len(h["text"]) > 160:
+        raw = h["text"].lstrip()
+        # Strip leading URL fragment (e.g. "&gbpv=0 ") that results from mid-URL chunk splits
+        raw = re.sub(r"^(&\S+=\S+\s*)+", "", raw)
+        excerpt = raw[:160].replace("\n", " ")
+        if len(raw) > 160:
             excerpt += "..."
         print(f"  \"{excerpt}\"")
         print()
