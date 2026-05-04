@@ -30,19 +30,9 @@ def add(files: tuple[Path, ...]) -> None:
     manifest = load_manifest()
     for path in files:
         abs_path = path.resolve()
-        existing = get_entry(manifest, path.name)
-        if existing and existing["abs_path"] != str(abs_path):
-            click.echo(
-                f"  Warning: '{path.name}' is already tracked from {existing['abs_path']}.\n"
-                f"  Replacing with {abs_path}."
-            )
-            if not click.confirm("  Continue?", default=True):
-                click.echo(f"  Skipped {path.name}.")
-                continue
-
         click.echo(f"Indexing {path.name}...")
         try:
-            removed = store.delete_doc(path.name)
+            removed = store.delete_doc(str(abs_path))
             if removed:
                 click.echo(f"  Replaced {removed} existing chunks.")
             chunks = ingest_file(path)
@@ -75,16 +65,9 @@ def add_dir(directory: Path, recursive: bool) -> None:
     manifest = load_manifest()
     for path in sorted(files):
         abs_path = path.resolve()
-        existing = get_entry(manifest, path.name)
-        if existing and existing["abs_path"] != str(abs_path):
-            click.echo(
-                f"  Skipping {path.name}: already tracked from a different path "
-                f"({existing['abs_path']}). Use 'smartbox add {path}' to override."
-            )
-            continue
         click.echo(f"  Indexing {path.name}...")
         try:
-            removed = store.delete_doc(path.name)
+            removed = store.delete_doc(str(abs_path))
             if removed:
                 click.echo(f"    Replaced {removed} existing chunks.")
             chunks = ingest_file(path)
@@ -119,34 +102,48 @@ def list_docs() -> None:
         return
     manifest = load_manifest()
     click.echo(f"{len(docs)} document(s) in knowledge base:\n")
-    for name, chunk_count in docs.items():
-        entry = get_entry(manifest, name)
+    for abs_path, chunk_count in docs.items():
+        display = Path(abs_path).name
+        entry = get_entry(manifest, abs_path)
         if entry:
-            click.echo(f"  {name}  ({chunk_count} chunks)")
-            click.echo(f"    path:    {entry['abs_path']}")
+            click.echo(f"  {display}  ({chunk_count} chunks)")
+            click.echo(f"    path:    {abs_path}")
             click.echo(f"    indexed: {entry['last_indexed']}")
         else:
-            click.echo(f"  {name}  ({chunk_count} chunks)")
-            click.echo(f"    path:    not tracked — re-add to enable path memory")
+            click.echo(f"  {display}  ({chunk_count} chunks)")
+            click.echo(f"    path:    {abs_path}  (manifest entry missing — re-add to refresh)")
 
 
 @main.command()
 @click.argument("filename")
 def remove(filename: str) -> None:
-    """Remove a document from the index by filename."""
+    """Remove a document from the index by filename or path."""
     store = SmartBoxStore()
     manifest = load_manifest()
-    count = store.delete_doc(filename)
+
+    resolved = str(Path(filename).resolve())
+    matching_keys = [k for k in manifest if k == resolved or Path(k).name == filename]
+
+    if len(matching_keys) > 1:
+        click.echo(f"Ambiguous: '{filename}' matches multiple tracked files:")
+        for k in matching_keys:
+            click.echo(f"  {k}")
+        click.echo("Re-run with the full path to remove a specific file.")
+        sys.exit(1)
+
+    key = matching_keys[0] if matching_keys else resolved
+
+    count = store.delete_doc(key)
     if count:
-        click.echo(f"Removed {count} chunks for '{filename}'.")
-        remove_file(manifest, filename)
+        click.echo(f"Removed {count} chunks for '{Path(key).name}'.")
+        remove_file(manifest, key)
         save_manifest(manifest)
     else:
-        orphan = get_entry(manifest, filename)
+        orphan = get_entry(manifest, key)
         if orphan:
-            click.echo(f"No chunks found for '{filename}', but it has a manifest entry.")
+            click.echo(f"No chunks found for '{Path(key).name}', but it has a manifest entry.")
             if click.confirm("Remove orphaned manifest entry?", default=True):
-                remove_file(manifest, filename)
+                remove_file(manifest, key)
                 save_manifest(manifest)
                 click.echo("Manifest entry removed.")
         else:
@@ -165,26 +162,41 @@ def sync(filename: str | None, force: bool) -> None:
         click.echo("No tracked files. Use 'smartbox add <file>' first.")
         return
 
-    targets = {filename: manifest[filename]} if filename else manifest
-    if filename and filename not in manifest:
-        click.echo(f"'{filename}' is not in the manifest. Use 'smartbox add' to track it.")
-        sys.exit(1)
+    if filename:
+        resolved = str(Path(filename).resolve())
+        if resolved in manifest:
+            targets = {resolved: manifest[resolved]}
+        else:
+            matches = {k: v for k, v in manifest.items() if Path(k).name == filename}
+            if not matches:
+                click.echo(f"'{filename}' is not in the manifest. Use 'smartbox add' to track it.")
+                sys.exit(1)
+            if len(matches) > 1:
+                click.echo(f"Ambiguous: '{filename}' matches multiple tracked files:")
+                for k in matches:
+                    click.echo(f"  {k}")
+                click.echo("Re-run with the full path to sync a specific file.")
+                sys.exit(1)
+            targets = matches
+    else:
+        targets = manifest
 
     any_missing = False
     for name, entry in targets.items():
+        display = Path(name).name
         path = Path(entry["abs_path"])
         if not path.exists():
-            click.echo(f"  {name}: WARNING — file not found at {path}")
+            click.echo(f"  {display}: WARNING — file not found at {path}")
             any_missing = True
             continue
 
         stale, reason = is_stale(entry, path)
         if not stale and not force:
-            click.echo(f"  {name}: up to date")
+            click.echo(f"  {display}: up to date")
             continue
 
         action = "forced re-index" if force and not stale else reason
-        click.echo(f"  {name}: {action} — re-indexing...")
+        click.echo(f"  {display}: {action} — re-indexing...")
         try:
             removed = store.delete_doc(name)
             chunks = ingest_file(path)

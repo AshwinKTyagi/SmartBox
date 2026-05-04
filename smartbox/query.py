@@ -1,6 +1,7 @@
 from __future__ import annotations
 import sys
 import textwrap
+from pathlib import Path
 import requests
 
 from .config import OLLAMA_URL, OLLAMA_MODEL, SIMILARITY_THRESHOLD, TOP_K
@@ -40,7 +41,7 @@ def _call_ollama(context: str, question: str) -> str:
 
 
 def _format_source(hit: dict) -> str:
-    filename = hit["filename"]
+    filename = Path(hit["filename"]).name
     page = hit["page"]
     section = hit["section"]
     page_str = f" — Page {page}" if page != -1 else ""
@@ -62,7 +63,7 @@ def run_query(question: str, store: SmartBoxStore) -> None:
     if best_score < SIMILARITY_THRESHOLD:
         print("No relevant document found.")
         print(
-            f"Best match: {hits[0]['filename']} (score: {best_score:.2f}) "
+            f"Best match: {Path(hits[0]['filename']).name} (score: {best_score:.2f}) "
             f"— below threshold {SIMILARITY_THRESHOLD:.2f}"
         )
         return

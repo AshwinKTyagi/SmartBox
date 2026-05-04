@@ -29,7 +29,7 @@ def parse_pdf(path: Path) -> list[Chunk]:
 
     doc = fitz.open(str(path))
     chunks: list[Chunk] = []
-    filename = path.name
+    filename = str(path.resolve())
 
     for page_num, page in enumerate(doc, start=1):
         blocks = page.get_text("dict")["blocks"]
@@ -75,7 +75,7 @@ def parse_docx(path: Path) -> list[Chunk]:
 
     doc = Document(str(path))
     chunks: list[Chunk] = []
-    filename = path.name
+    filename = str(path.resolve())
     current_heading = "Document"
     buffer: list[str] = []
     para_idx = 0
@@ -113,7 +113,7 @@ def parse_docx(path: Path) -> list[Chunk]:
 
 def parse_text(path: Path) -> list[Chunk]:
     content = path.read_text(encoding="utf-8", errors="replace")
-    filename = path.name
+    filename = str(path.resolve())
     chunks: list[Chunk] = []
 
     # Split on markdown headers or blank lines

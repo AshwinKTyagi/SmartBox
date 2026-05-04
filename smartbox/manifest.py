@@ -27,7 +27,7 @@ def save_manifest(manifest: dict, path: Path = MANIFEST_PATH) -> None:
 
 def record_file(manifest: dict, file_path: Path) -> dict:
     stat = file_path.stat()
-    manifest[file_path.name] = {
+    manifest[str(file_path.resolve())] = {
         "abs_path": str(file_path.resolve()),
         "last_indexed": datetime.now(timezone.utc).isoformat(),
         "size_bytes": stat.st_size,
